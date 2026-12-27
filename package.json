@@ -7,7 +7,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "gen:structures": "tsx scripts/dump.ts scripts/_dump.json && python3 scripts/gen_structures.py scripts/_dump.json src/data/generated/structures.json && python3 scripts/gen_scenes.py scripts/_dump.json src/data/generated/scenes.json"
+    "gen:structures": "tsx scripts/dump.ts scripts/_dump.json && python3 scripts/gen_structures.py scripts/_dump.json src/data/generated/structures.json && python3 scripts/gen_scenes.py scripts/_dump.json src/data/generated/scenes.json && python3 scripts/gen_mol3d.py scripts/_dump.json src/data/generated/mol3d.json"
   },
   "dependencies": {
     "@types/three": "^0.187.0",

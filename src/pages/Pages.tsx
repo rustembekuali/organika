@@ -7,9 +7,9 @@ import { SCHOOL, LEARNING_PATH } from '../data/school';
 import { FIND_ERRORS, IDENTIFY } from '../data/exercises';
 import type { Reaction } from '../data/types';
 import { searchReactions } from '../lib/search';
-import { F, formulaText, shortName } from '../lib/format';
-import { useProgress, markTopic, resetProgress, isPersisted, setName, exportCode, importCode } from '../lib/store';
-import { makeQ, fromKey, MODE_INFO, type Mode, type Question } from '../lib/quiz';
+import { F, formulaText, shortName, shuffle } from '../lib/format';
+import { useProgress, markTopic, setScope, resetProgress, isPersisted, setName, exportCode, importCode } from '../lib/store';
+import { makeQ, makeScope, scopeKeys, fromKey, MODE_INFO, type Mode, type Question } from '../lib/quiz';
 import { Equation, ReactionRow, Arrow } from '../components/Reaction';
 import { QuizBlock } from '../components/Quiz';
 import { Structure, hasStructure } from '../components/Structure';
@@ -19,8 +19,11 @@ import { STATION_IDS, metroIntent } from '../lib/graph';
 import { OrganicCursor } from '../components/OrganicCursor';
 import { Contours } from '../components/Contours';
 import { ALL_NAMES } from '../data/names';
-import { ALL_CARDS, DECKS } from '../data/cards';
-import { guideSteps } from './Guide';
+import { NowCard } from './Guide';
+import { ScopePicker } from '../components/ScopePicker';
+import { Mol3D, Reaction3D, hasRx3D } from '../components/Ball3D';
+import { BASICS, UNIT, UNITS, TOPIC_ORDER } from '../data/path';
+import { accessible, currentUnit, lessonReactions, knownClasses, scopeCards, scopeFor, scopeLabel } from '../lib/scope';
 import authorPhoto from '../assets/author.jpg';
 import { Signature } from '../components/Signature';
 
@@ -31,22 +34,18 @@ export function Home() {
   const prog = useProgress();
   const [q, setQ] = useState('');
   const day = Math.floor(Date.now() / 86400000);
-  const pool = REACTIONS.filter((r) => usable(r) && (r.q || r.nm) && r.eq);
+  const cur = currentUnit(prog);
+  // күн реакциясы қазіргі тақырыптан алынады: оқушыға таныс емес класс шықпайды
+  const own = lessonReactions(cur && cur.id !== BASICS ? cur.id : 'alkanes').filter((r) => hasRx3D(r.id));
+  const pool = cur && own.length ? own : REACTIONS.filter((r) => usable(r) && (r.q || r.nm) && r.eq && hasRx3D(r.id));
   const today = pool[day % pool.length];
-  const viewed = Object.keys(prog.viewed).length;
-  const last = prog.lastTopic ? TOPIC[prog.lastTopic] : null;
-  const lastCount = last ? reactionsOf(last.id).length : 0;
-  const lastSeen = last ? reactionsOf(last.id).filter((r) => prog.viewed[r.id]).length : 0;
-  const isNew = viewed === 0 && !last;
-  const gs = guideSteps(prog);
-  const guideAll = gs.length, guideDone = gs.filter((x) => x.done).length, guideLeft = guideAll - guideDone;
-  const nextTopic = LEARNING_PATH.find((p) => { const rs = reactionsOf(p.topic); return rs.some((r) => !prog.viewed[r.id]); });
+  const passed = UNITS.filter((u) => prog.units?.[u.id]?.done).length;
   const classes = Object.entries(CLASS_INFO).filter(([k]) => !['inorg', 'other', 'salt', 'nitro'].includes(k));
   const tiles: [string, string, string, string][] = [
-    ['lib', 'book', 'Үйрену', 'Тақырыптар, түсіндірмелер, атаулы реакциялар'],
-    ['metro', 'map', 'Реакциялар картасы', 'Бір заттан екіншісіне қалай жетуге болады'],
-    ['lab', 'flask', '2D / 3D конструктор', 'Молекулаларды салып, реакцияны өзің құрастыр'],
-    ['practice', 'target', 'Жаттығу', '6 түрлі тапсырма және қайталау'],
+    ['cards', 'cards', 'Флэш-карталар', 'Тақырыбы мен түрін өзің таңдайсың'],
+    ['practice', 'target', 'Жаттығу', 'Өнімін, реагентін, атауын тап: таңдаған тақырып бойынша'],
+    ['lab', 'flask', 'Зертхана', 'Реагент қосып, реакцияны өзің жүргіз'],
+    ['lib', 'book', 'Анықтамалық', 'Барлық тақырып пен реакция, іздеу'],
   ];
   return (
     <div className="page home">
@@ -68,20 +67,16 @@ export function Home() {
               <button className="btn">Іздеу</button>
             </form>
             <div className="hero-actions">
-              <A to={isNew ? 'guide' : nextTopic ? 't-' + nextTopic.topic : 'lib'} className="cut-btn">
-                <span>{isNew ? 'Оңайынан бастау' : 'Оқуды бастау'}</span>
+              <A to={cur ? 'u-' + cur.id : 'practice'} className="cut-btn">
+                <span>{passed || (cur && prog.units?.[cur.id]) ? 'Оқуды жалғастыру' : 'Оқуды бастау'}</span>
                 <svg className="cut-arrow" viewBox="0 0 14 11" aria-hidden><path d="M0 5.5H13M8 .5l5 5-5 5" fill="none" stroke="currentColor" /></svg>
               </A>
-              <A to="lab" className="hero-link">Зертхана</A>
+              <A to="guide" className="hero-link">Оқу жолы</A>
               <A to="practice" className="hero-link">Жаттығу</A>
             </div>
           </div>
           <aside className="hero-side" aria-label="Қысқаша мәлімет">
-            <div className="bracket-panel">
-              <div className="bp-eyebrow">Келесі тақырып</div>
-              <div className="bp-title">{nextTopic ? <A to={'t-' + nextTopic.topic}>{TOPIC[nextTopic.topic].name}</A> : <A to="lib">Тақырыптар</A>}</div>
-              <svg className="bp-mol" viewBox="0 0 120 80" fill="none" stroke="var(--accent)" aria-hidden><path d="m20 50 35-30 35 20-20 30Z" /><circle cx="20" cy="50" r="8" /><circle cx="55" cy="20" r="8" /><circle cx="90" cy="40" r="8" /><circle cx="70" cy="70" r="8" /></svg>
-            </div>
+            <div className="hero-mol"><Mol3D id="benzene" interactive /></div>
             <div className="bracket-panel">
               <div className="bp-eyebrow">Оқу статистикасы</div>
               <dl className="bp-stats">
@@ -94,29 +89,12 @@ export function Home() {
         </div>
       </section>
 
-      {isNew && (
-        <section className="card starter" aria-label="Қайдан бастау керек">
-          <h2 className="h-card">Жаңадан бастап жатырсың ба? Оңайдан баста</h2>
-          <ol className="starter-steps">
-            <li><A to="s-valence"><b>Көміртек не үшін төрт байланыс түзеді?</b></A><span className="muted">Қысқа теория — осы ұғым барлық реакцияны түсінуге керек</span></li>
-            <li><A to="names"><b>Атауларды үйрен</b></A><span className="muted">Түбір көміртек санын, жұрнақ класты көрсетеді: проп + ан = пропан. Құрастырғыш пен жаттығу бар</span></li>
-            <li><A to="t-alkanes"><b>Алкандар — ең оңай бөлім</b></A><span className="muted">Метан мен этан: жану және хлорлану. Алдымен тек базалық реакциялар көрсетіледі</span></li>
-            <li><A to="t-alkenes"><b>Алкендер</b></A><span className="muted">Қос байланыс және оңай қосылу реакциялары</span></li>
-          </ol>
-          <div className="row gap wrap"><A to="guide" className="btn">Қадамдық нұсқаулықпен бастау <Icon n="arrow" size={16} /></A><A to="t-alkanes" className="btn ghost">Бірден алкандарға</A></div>
-        </section>
-      )}
-
+      {cur && <NowCard id={cur.id} />}
       {!prog.name ? <NameCard /> : (
         <section className="card continue">
-          <div className="continue-main">
-            <h2 className="h-card">Жалғастыр</h2>
-            {last ? <p>Соңғы тақырып: <A to={'t-' + last.id}><b>{last.name}</b></A> — {lastSeen}/{lastCount} реакция қаралды.</p> : <p>Бастау үшін ұсынылатын тақырып:</p>}
-            {nextTopic && <A to={'t-' + (last && lastSeen < lastCount ? last.id : nextTopic.topic)} className="btn">{last && lastSeen < lastCount ? 'Тақырыпты жалғастыру' : TOPIC[nextTopic.topic].name + ' тақырыбын бастау'} <Icon n="arrow" size={16} /></A>}
-          </div>
-          <div className="continue-side">
-            <Meter v={viewed} max={REACTIONS.length} label={`Барлығы: ${viewed}/${REACTIONS.length}`} />
-            {guideLeft > 0 && <A to="guide" className="btn ghost sm">Оқу жолы: {guideDone}/{guideAll} қадам</A>}
+          <Meter v={passed} max={UNITS.length} label={`Өтілген тақырыптар: ${passed}/${UNITS.length}`} />
+          <div className="row gap wrap">
+            <A to="guide" className="btn ghost sm">Оқу жолы</A>
             {prog.review.length > 0 && <A to="p-review" className="btn ghost sm">Қайталау керек: {prog.review.length}</A>}
           </div>
         </section>
@@ -139,6 +117,7 @@ export function Home() {
         <section className="card today">
           <span className="eyebrow">Күн реакциясы</span>
           <h2><A to={'r-' + today.id}>{today.t}</A></h2>
+          <Reaction3D rid={today.id} />
           <Equation r={today} mode={prog.formula} />
           <p className="muted">{today.x.split(/(?<=\.)\s/)[0]}</p>
           <A to={'r-' + today.id} className="btn sm">Ашу <Icon n="arrow" size={16} /></A>
@@ -226,8 +205,8 @@ export function Library() {
     <div className="page lib">
       <LearnTabs on="lib" />
       <header className="phead">
-        <h1>Үйрену</h1>
-        <p className="lead">Тақырыпты таңда немесе реакцияны ізде. Әр тақырыпта: алыну жолдары, қасиеттері, сапалық реакциялар және жиі қателер.</p>
+        <h1>Анықтамалық</h1>
+        <p className="lead">Барлық тақырып пен реакция. Жаңадан үйреніп жатсаң, <A to="guide">оқу жолымен</A> жүр. Әр тақырыпта: алыну жолдары, қасиеттері, сапалық реакциялар және жиі қателер.</p>
       </header>
       <div className="searchbar">
         <div className="row gap">
@@ -296,7 +275,10 @@ export function TopicPage({ id }: { id: string }) {
   const [easy, setEasy] = useState(() => Object.keys(prog.viewed).length < 12);
   useEffect(() => { if (t) markTopic(id); }, [id]);
   if (!t) return <div className="page">Тақырып табылмады.</div>;
-  const pick = (rs: Reaction[]) => (easy ? rs.filter((r) => r.lv === 'base') : rs);
+  // оңай режим: базалық және бастапқы заты осы тақырыпқа дейін өтілген реакциялар
+  const known = knownClasses(TOPIC_ORDER.includes(id) ? [id] : []);
+  const pick = (rs: Reaction[]) => (easy ? rs.filter((r) => r.lv === 'base' && accessible(r, known)) : rs);
+  const practise = (to: string) => () => { setScope({ topics: [id], easy }); go(to); };
   const all = [reactionsOf(id, 'get'), reactionsOf(id, 'prop'), reactionsOf(id, 'qual')];
   const hidden = all.reduce((n, rs) => n + rs.length - pick(rs).length, 0);
   const sections: [string, Reaction[]][] = [
@@ -313,13 +295,23 @@ export function TopicPage({ id }: { id: string }) {
         <span className="stage" style={{ ['--c' as string]: CLASS_INFO[t.cls].color }}>{CLASS_INFO[t.cls].name}</span>
         <h1>{t.name}</h1>
         <p className="lead">{t.intro}</p>
+        {UNIT[id] && (
+          <>
+            <div className="row gap wrap">
+              <A to={'u-' + id} className="btn">Сабақпен өту <Icon n="arrow" size={16} /></A>
+              <button className="btn ghost" onClick={practise('cards')}>Осы тақырыптың карталары</button>
+              <button className="btn ghost" onClick={practise('practice')}>Осы тақырып бойынша жаттығу</button>
+            </div>
+            <div className="topic-mol"><Mol3D id={UNIT[id].mols[0][0]} interactive /></div>
+          </>
+        )}
       </header>
       <div className="level-bar">
         <div className="seg" role="group" aria-label="Деңгей">
           <button className={easy ? 'on' : ''} aria-pressed={easy} onClick={() => setEasy(true)}>Оңайдан бастау</button>
           <button className={!easy ? 'on' : ''} aria-pressed={!easy} onClick={() => setEasy(false)}>Барлық реакция</button>
         </div>
-        {easy && hidden > 0 && <span className="muted small">Базалық деңгей көрсетілді. Тағы {hidden} күрделірек реакция бар — «Барлық реакция» батырмасын бас.</span>}
+        {easy && hidden > 0 && <span className="muted small">Базалық және осы тақырыпқа дейін өткен заттарыңмен жүретін реакциялар көрсетілді. Тағы {hidden} реакция «Барлық реакция» түймесінде.</span>}
       </div>
       <nav className="toc" aria-label="Бөлімдер">
         {sections.map(([n, rs], i) => <a key={n} href={'#t-' + id} onClick={(e) => { e.preventDefault(); document.getElementById('sec' + i)?.scrollIntoView({ behavior: 'smooth' }); }}>{n} ({rs.length})</a>)}
@@ -505,39 +497,40 @@ function CombustionTool() {
 }
 
 // ───────────────────────── Жаттығу
-const MODES: Mode[] = ['product', 'reagent', 'error', 'identify', 'chain', 'named'];
+const MODES: Mode[] = ['name', 'product', 'reagent', 'error', 'identify', 'chain', 'named'];
 export function Practice() {
   const prog = useProgress();
-  const count: Record<Mode, string> = {
-    product: 'автоматты түрде базадан', reagent: 'автоматты түрде базадан', error: `${FIND_ERRORS.length} қолмен + автоматты`,
-    identify: `${IDENTIFY.length} тапсырма`, chain: 'реакциялар картасынан', named: `${NAMED.length} сұрақ`,
-  };
+  const sel = scopeFor(prog);
+  const counts = useMemo(() => { const sc = makeScope(sel); return Object.fromEntries(MODES.map((m) => [m, scopeKeys(m, sc).length])) as Record<Mode, number>; }, [sel.topics.join(), sel.easy]);
+  const cards = scopeCards(sel, ['names', 'rx', 'qual', 'named']).length;
   return (
     <div className="page practice">
       <header className="phead">
         <h1>Өзіңді тексер</h1>
-        <p className="lead">Әр жауаптан кейін қысқа түсіндірме беріледі. Қате жауаптар қайталау тізіміне түседі және дұрыс жауап бергенде одан шығады.</p>
+        <p className="lead">Тақырыбыңды таңда: сұрақтар соған сай шығады, әлі өтпеген тақырыптың заттары араласпайды.</p>
       </header>
+      <ScopePicker />
       <div className="mode-grid">
         {MODES.map((m) => {
           const r = prog.results[m];
+          if (!counts[m]) return (
+            <div key={m} className="mode-card off">
+              <span className="mc-t">{MODE_INFO[m].title}</span>
+              <span className="mc-d">Бұл тақырыпта мұндай тапсырма жоқ. {m === 'identify' ? 'Заттарды белгісі бойынша ажырату үшін кемінде екі класты білу керек.' : 'Тағы тақырып қосып көр.'}</span>
+            </div>
+          );
           return (
             <A key={m} to={'p-' + m} className="mode-card">
               <span className="mc-t">{MODE_INFO[m].title}</span>
               <span className="mc-d">{MODE_INFO[m].desc}</span>
-              <span className="mc-s muted small">{count[m]}{r ? ` · ${r.ok}/${r.total} дұрыс` : ''}</span>
+              <span className="mc-s muted small">{counts[m]} сұрақ{r ? ` · ${r.ok}/${r.total} дұрыс` : ''}</span>
             </A>
           );
         })}
         <A to="cards" className="mode-card review">
           <span className="mc-t">Флэш-карталар</span>
-          <span className="mc-d">Атаулар, функционалдық топтар, сапалық және атаулы реакциялар: картаны аудар да, өзіңді тексер.</span>
-          <span className="mc-s muted small">{ALL_CARDS.length} карта · {DECKS.length} колода</span>
-        </A>
-        <A to="names" className="mode-card">
-          <span className="mc-t">Атауын тап</span>
-          <span className="mc-d">Формула бойынша атауды немесе атау бойынша формуланы тап: көмірсутектер, оттекті және азотты қосылыстар.</span>
-          <span className="mc-s muted small">{ALL_NAMES.length} атау</span>
+          <span className="mc-d">Атаулар, реакциялар, сапалық және атаулы реакциялар: картаны аудар да, өзіңді тексер.</span>
+          <span className="mc-s muted small">{cards} карта</span>
         </A>
         <A to="p-review" className={'mode-card review' + (prog.review.length ? '' : ' empty-card')}>
           <span className="mc-t">Қайталау тізімі</span>
@@ -553,14 +546,20 @@ export function PracticeMode({ mode }: { mode: Mode | 'review' }) {
   const prog = useProgress();
   const [n, setN] = useState(0);
   const [stats, setStats] = useState({ ok: 0, total: 0 });
+  const sel = scopeFor(prog);
+  const bag = useRef<string[]>([]);
+  const scope = useMemo(() => { bag.current = []; return makeScope(sel); }, [mode, sel.topics.join(), sel.easy]);
   const q: Question | null = useMemo(() => {
     if (mode === 'review') {
       const keys = prog.review;
       if (!keys.length) return null;
       try { return fromKey(keys[n % keys.length]); } catch { return null; }
     }
-    return makeQ(mode);
-  }, [mode, n]);
+    // барлық сұрақ бір-бірден шыққанша қайталанбайды
+    if (!bag.current.length) bag.current = shuffle(scopeKeys(mode, scope));
+    const key = bag.current.pop();
+    return key ? makeQ(mode, key, scope) : null;
+  }, [mode, n, scope]);
   const lastLen = useRef(prog.history.length);
   useEffect(() => {
     if (prog.history.length > lastLen.current) {
@@ -572,14 +571,14 @@ export function PracticeMode({ mode }: { mode: Mode | 'review' }) {
   const title = mode === 'review' ? 'Қайталау тізімі' : MODE_INFO[mode].title;
   return (
     <div className="page pmode">
-      <nav className="crumbs"><A to="practice">Жаттығу</A></nav>
+      <nav className="crumbs"><A to="practice">Жаттығу</A>{mode !== 'review' && <span>{scopeLabel(sel)} · {sel.easy ? 'оңай' : 'барлық реакция'} · <A to="practice">өзгерту</A></span>}</nav>
       <header className="phead row between">
         <div><h1>{title}</h1><p className="lead">{mode === 'review' ? 'Бұрын қате жауап берген тапсырмалар.' : MODE_INFO[mode].desc}</p></div>
         <div className="tiles"><div className="tile"><span className="tl">сессия</span><span className="tv">{stats.ok}/{stats.total}</span></div></div>
       </header>
       {q ? (
         <section className="card"><QuizBlock key={q.key + n} q={q} onNext={() => setN((x) => x + 1)} /></section>
-      ) : <Empty>Қайталау тізімі бос. Жаттығу орындағанда қате жауаптар осында жиналады.</Empty>}
+      ) : <Empty>{mode === 'review' ? 'Қайталау тізімі бос. Жаттығу орындағанда қате жауаптар осында жиналады.' : 'Таңдалған тақырыпта мұндай тапсырма жоқ. Жаттығу бетінен тақырып қос.'}</Empty>}
     </div>
   );
 }

@@ -8,26 +8,27 @@ import { Arrow } from './Reaction';
 import { A, Icon } from './ui';
 import { reagentOf } from '../lib/graph';
 
-export function QuizBlock({ q, compact, onNext }: { q: Question; compact?: boolean; onNext?: () => void }) {
-  if (q.type === 'mcq') return <MCQView q={q} compact={compact} onNext={onNext} />;
-  if (q.type === 'error') return <ErrorView q={q} onNext={onNext} />;
-  return <ChainView q={q} onNext={onNext} />;
+interface Cb { onNext?: () => void; onAnswer?: (ok: boolean) => void; nextLabel?: string }
+export function QuizBlock({ q, compact, ...cb }: { q: Question; compact?: boolean } & Cb) {
+  if (q.type === 'mcq') return <MCQView q={q} compact={compact} {...cb} />;
+  if (q.type === 'error') return <ErrorView q={q} {...cb} />;
+  return <ChainView q={q} {...cb} />;
 }
 
-function Feedback({ ok, children, rid, onNext }: { ok: boolean; children: React.ReactNode; rid?: string; onNext?: () => void }) {
+function Feedback({ ok, children, rid, onNext, nextLabel }: { ok: boolean; children: React.ReactNode; rid?: string; onNext?: () => void; nextLabel?: string }) {
   return (
     <div className={'feedback ' + (ok ? 'ok' : 'bad')} role="status">
       <div className="fb-head"><Icon n={ok ? 'check' : 'x'} />{ok ? 'Дұрыс!' : 'Қате'}</div>
       <div>{children}</div>
       <div className="fb-actions">
         {rid && <A to={'r-' + rid} className="btn ghost sm">Реакция карточкасы</A>}
-        {onNext && <button className="btn sm" onClick={onNext} autoFocus>Келесі сұрақ <Icon n="arrow" size={16} /></button>}
+        {onNext && <button className="btn sm" onClick={onNext} autoFocus>{nextLabel ?? 'Келесі сұрақ'} <Icon n="arrow" size={16} /></button>}
       </div>
     </div>
   );
 }
 
-function MCQView({ q, compact, onNext }: { q: MCQ; compact?: boolean; onNext?: () => void }) {
+function MCQView({ q, compact, onNext, onAnswer, nextLabel }: { q: MCQ; compact?: boolean } & Cb) {
   const [sel, setSel] = useState<number | null>(null);
   useEffect(() => setSel(null), [q.key]);
   const answered = sel !== null;
@@ -35,6 +36,7 @@ function MCQView({ q, compact, onNext }: { q: MCQ; compact?: boolean; onNext?: (
     if (answered) return;
     setSel(i);
     recordAnswer(q.mode, q.key, i === q.answer);
+    onAnswer?.(i === q.answer);
   };
   const s = q.stem;
   return (
@@ -42,6 +44,7 @@ function MCQView({ q, compact, onNext }: { q: MCQ; compact?: boolean; onNext?: (
       <div className="q-stem">
         {s.clues && <ul className="clues">{s.clues.map((c, i) => <li key={i}><F s={c} /></li>)}</ul>}
         {s.text && <p className="muted">{s.text}</p>}
+        {s.formula && <p className="q-formula"><F s={s.formula} /></p>}
         {s.left && (
           <div className="eq big">
             {s.left.map((t, i) => <React.Fragment key={i}>{i > 0 && <span className="op">+</span>}<TermView t={t} /></React.Fragment>)}
@@ -66,7 +69,7 @@ function MCQView({ q, compact, onNext }: { q: MCQ; compact?: boolean; onNext?: (
         })}
       </div>
       {answered && (
-        <Feedback ok={sel === q.answer} rid={q.rid} onNext={onNext}>
+        <Feedback ok={sel === q.answer} rid={q.rid} onNext={onNext} nextLabel={nextLabel}>
           {sel !== q.answer && q.options[sel!].why && <p><b>Сен таңдаған нұсқа:</b> {q.options[sel!].why}</p>}
           {q.mode === 'product' && <p><b>Дұрыс жауап:</b> <F s={q.options[q.answer].label} /> — {SUB[q.options[q.answer].id!].name}.</p>}
           <p>{q.explain}</p>
@@ -76,7 +79,7 @@ function MCQView({ q, compact, onNext }: { q: MCQ; compact?: boolean; onNext?: (
   );
 }
 
-function ErrorView({ q, onNext }: { q: ErrorQ; onNext?: () => void }) {
+function ErrorView({ q, onNext, onAnswer, nextLabel }: { q: ErrorQ } & Cb) {
   const [sel, setSel] = useState<number | 'cond' | null>(null);
   useEffect(() => setSel(null), [q.key]);
   const answered = sel !== null;
@@ -84,6 +87,7 @@ function ErrorView({ q, onNext }: { q: ErrorQ; onNext?: () => void }) {
     if (answered) return;
     setSel(i);
     recordAnswer('error', q.key, i === q.bad);
+    onAnswer?.(i === q.bad);
   };
   const isOp = (p: string) => p === '+' || p === '→' || p === '⇌';
   const arrowIdx = q.parts.findIndex((p) => p === '→' || p === '⇌');
@@ -108,7 +112,7 @@ function ErrorView({ q, onNext }: { q: ErrorQ; onNext?: () => void }) {
         })}
       </div>
       {answered && (
-        <Feedback ok={sel === q.bad} rid={q.rid} onNext={onNext}>
+        <Feedback ok={sel === q.bad} rid={q.rid} onNext={onNext} nextLabel={nextLabel}>
           <p><b>Қате бөлік:</b> {q.bad === 'cond' ? q.cond : <F s={q.parts[q.bad]} />} → <b>дұрысы:</b> <F s={q.fix} /></p>
           <p>{q.why}</p>
         </Feedback>
@@ -117,7 +121,7 @@ function ErrorView({ q, onNext }: { q: ErrorQ; onNext?: () => void }) {
   );
 }
 
-function ChainView({ q, onNext }: { q: ChainQ; onNext?: () => void }) {
+function ChainView({ q, onNext, onAnswer, nextLabel }: { q: ChainQ } & Cb) {
   const [ans, setAns] = useState<Record<number, string>>({});
   const [done, setDone] = useState(false);
   useEffect(() => { setAns({}); setDone(false); }, [q.key]);
@@ -129,6 +133,7 @@ function ChainView({ q, onNext }: { q: ChainQ; onNext?: () => void }) {
     if (q.hidden.every((x) => next[x])) {
       const ok = q.hidden.every((x) => next[x] === q.nodes[x]);
       recordAnswer('chain', q.key, ok);
+      onAnswer?.(ok);
       setDone(true);
     }
   };
@@ -169,7 +174,7 @@ function ChainView({ q, onNext }: { q: ChainQ; onNext?: () => void }) {
         </>
       )}
       {done && (
-        <Feedback ok={allOk} onNext={onNext}>
+        <Feedback ok={allOk} onNext={onNext} nextLabel={nextLabel}>
           <ol className="chain-exp">
             {q.rids.map((rid, i) => (
               <li key={i}><A to={'r-' + rid}>{RX[rid].t}</A>: <F s={formulaText(q.nodes[i])} /> → <F s={formulaText(q.nodes[i + 1])} /></li>

@@ -162,7 +162,7 @@ export const OXYGEN: Reaction[] = [
     hl: { dce12: 'ClCCCl', glycol: 'OCCO' },
   },
   {
-    id: 'ethylene-oxide-hydration', t: 'Этиленоксидті гидратациялау', at: ['polyols:get'],
+    id: 'ethylene-oxide-hydration', t: 'Этиленоксидті гидратациялау', at: ['polyols:get', 'ethers:prop'],
     eq: 'ethylene_oxide + h2o -> glycol', c: 'H⁺', ty: 'add', lv: 'adv', src: 10, st: 'ok',
     b: 'Үш мүшелі сақинадағы C–O байланысы және H–OH байланысы үзіледі; C–OH байланыстары түзіледі.',
     x: 'Кернеулі сақина ашылып, су қосылады. Этиленгликольдің өнеркәсіптік алынуы осыған негізделген.',
