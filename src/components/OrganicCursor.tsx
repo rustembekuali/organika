@@ -76,15 +76,18 @@ export function OrganicCursor() {
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
       target.x = e.clientX; target.y = e.clientY;
-      if (!seen) { seen = true; place(target.x, target.y); }
+      // алғаш шыққанда немесе жасырылғаннан кейін — ескі орнынан ұшып келмей, бірден тышқанның жанында пайда болады
+      if (!seen || vis < 0.01) { seen = true; place(target.x, target.y); }
       visT = 1;
       const el = e.target instanceof Element ? e.target : null;
+      // шапкада (мәзір, түймелер, ❄ мәзірі) жасырылады: үлкейіп, түймелерді жауып тұрмасын
+      if (el?.closest('header.top')) { visT = 0; sizeT = 1; return; }
       // реакция анимациясының үстінде курсорды жасырамыз — көрінуге де, жеңіл жүруге де кедергі болмасын
       if (el?.closest('.film, .player, .hero-film')) { visT = 0; return; }
       sizeT = el?.closest('a, button, input, select, textarea, label, [role=button]') ? 1.65 : 1;
     };
     const onLeave = () => { visT = 0; };
-    const onDown = (e: PointerEvent) => { if (e.pointerType === 'mouse') ripples.push({ x: e.clientX, y: e.clientY, age: 0 }); };
+    const onDown = (e: PointerEvent) => { if (e.pointerType === 'mouse' && visT > 0) ripples.push({ x: e.clientX, y: e.clientY, age: 0 }); };
     // саусақ: басқанда толқын, жүргізгенде (бетті айналдырғанда да) ілеседі
     const fingerIn = (x: number, y: number) => {
       const hero = document.querySelector('.hero-lab');
@@ -131,7 +134,7 @@ export function OrganicCursor() {
         if (!seen && visT > 0) { seen = true; place(target.x, target.y); }
         sizeT = now < touchUntil ? 1.25 : 1.1;
       }
-      vis += (visT - vis) * Math.min(1, 0.12 * dt);
+      vis += (visT - vis) * Math.min(1, (visT ? 0.12 : 0.3) * dt); // жоғалуы шығуынан жылдамырақ
       size += (sizeT - size) * Math.min(1, 0.14 * dt);
       ctx.clearRect(0, 0, w, h);
       if (vis < 0.01) return;
