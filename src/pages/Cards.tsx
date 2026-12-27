@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DECKS, DECK_BY_ID, type Card, type Deck } from '../data/cards';
-import { useProgress, rateCard, type Progress } from '../lib/store';
+import { useProgress, rateCard, update, type Progress } from '../lib/store';
+import { CARD_KINDS, scopeCards, scopeFor, scopeLabel, type CardKind } from '../lib/scope';
+import { ScopePicker } from '../components/ScopePicker';
 import { F } from '../lib/format';
 import { A, Icon, go } from '../components/ui';
 
@@ -9,7 +11,7 @@ const KNOWN = 2; // осы қорапқа жеткен карта «меңгер
 const shuffle = <T,>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 const boxOf = (p: Progress, id: string) => p.cards?.[id]?.box;
 
-function deckStats(p: Progress, d: Deck) {
+function deckStats(p: Progress, d: Pick<Deck, 'cards'>) {
   let known = 0, weak = 0, seen = 0;
   for (const c of d.cards) {
     const b = boxOf(p, c.id);
@@ -21,45 +23,68 @@ function deckStats(p: Progress, d: Deck) {
 }
 
 export function CardsPage({ deck }: { deck?: string }) {
-  const d = deck ? DECK_BY_ID[deck.replace(/:.*$/, '')] : undefined;
-  if (d) return <Session deck={d} onlyWeak={deck!.endsWith(':weak')} />;
+  const id = deck?.replace(/:.*$/, '');
+  const weak = !!deck?.endsWith(':weak');
+  if (id === 'mix') return <MixSession onlyWeak={weak} />;
+  const d = id ? DECK_BY_ID[id] : undefined;
+  if (d) return <CardSession title={d.title} cards={d.cards} onlyWeak={weak} page />;
   return <DeckList />;
+}
+
+const ALL_KINDS = Object.keys(CARD_KINDS) as CardKind[];
+const kindsOf = (p: Progress): CardKind[] => { const k = ALL_KINDS.filter((x) => p.cardKinds?.includes(x)); return k.length ? k : ALL_KINDS; };
+
+function MixSession({ onlyWeak }: { onlyWeak: boolean }) {
+  const prog = useProgress();
+  const [set] = useState(() => { const s = scopeFor(prog); return { title: scopeLabel(s), cards: scopeCards(s, kindsOf(prog)) }; });
+  return <CardSession title={set.title} cards={set.cards} onlyWeak={onlyWeak} page />;
 }
 
 function DeckList() {
   const prog = useProgress();
+  const scope = scopeFor(prog);
+  const kinds = kindsOf(prog);
+  const by = ALL_KINDS.map((k) => ({ k, cards: scopeCards(scope, [k]) }));
+  const cards = by.filter((x) => kinds.includes(x.k)).flatMap((x) => x.cards);
+  const s = deckStats(prog, { cards });
+  const toggle = (k: CardKind) => update((p) => { const n = kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k]; p.cardKinds = n.length ? n : ALL_KINDS; });
   return (
     <div className="page cards">
       <header className="phead">
         <h1>Флэш-карталар</h1>
-        <p className="lead">Картаның бір жағында сұрақ, екінші жағында жауап. Алдымен өзің ойлап көр, сосын картаны бас — жауабы шығады. Білсең «Білемін», білмесең «Білмедім» таңда: білмеген карта кейін қайта келеді.</p>
+        <p className="lead">Тақырыпты да, карта түрін де өзің таңда. Таңдағаныңнан артық ештеңе шықпайды.</p>
       </header>
-      <div className="deck-grid">
-        {DECKS.map((d) => {
-          const s = deckStats(prog, d);
-          return (
-            <article key={d.id} className="card deck">
-              <span className="deck-ic" aria-hidden><Icon n={d.ic} size={24} /></span>
-              <h2 className="deck-t">{d.title}</h2>
-              <p className="muted small">{d.desc}</p>
-              <div className="meter">
-                <div className="meter-l"><span>Меңгерілді: {s.known}/{s.total}</span>{s.weak > 0 && <span className="deck-weak">Білмейтінім: {s.weak}</span>}</div>
-                <div className="meter-b"><span style={{ width: `${(s.known / s.total) * 100}%` }} /></div>
-              </div>
-              <div className="row gap wrap">
-                <A to={'cards-' + d.id} className="btn">{s.seen ? 'Жалғастыру' : 'Бастау'} <Icon n="arrow" size={16} /></A>
-                {s.toRepeat > 0 && s.seen > 0 && <A to={'cards-' + d.id + ':weak'} className="btn ghost">Тек меңгерілмегендер ({s.toRepeat})</A>}
-              </div>
-            </article>
-          );
-        })}
-      </div>
+      <ScopePicker />
+      <section className="card mix">
+        <div className="mix-kinds" role="group" aria-label="Карта түрлері">
+          {by.map(({ k, cards: c }) => (
+            <button key={k} className={'mix-kind' + (kinds.includes(k) && c.length ? ' on' : '')} aria-pressed={kinds.includes(k)} disabled={!c.length} onClick={() => toggle(k)}>
+              <span className="mk-check" aria-hidden>{kinds.includes(k) && c.length ? '✓' : ''}</span><b>{CARD_KINDS[k].title}</b><small>{c.length ? CARD_KINDS[k].desc : 'бұл тақырыпта жоқ'}</small><span className="mk-n">{c.length}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mix-go">
+          <div className="meter">
+            <div className="meter-l"><span>Меңгерілді: {s.known}/{s.total}</span>{s.weak > 0 && <span className="deck-weak">Білмейтінім: {s.weak}</span>}</div>
+            <div className="meter-b"><span style={{ width: `${s.total ? (s.known / s.total) * 100 : 0}%` }} /></div>
+          </div>
+          <div className="row gap wrap">
+            <button className="btn big" disabled={!cards.length} onClick={() => go('cards-mix')}>{cards.length} картаны бастау <Icon n="arrow" size={16} /></button>
+            {s.seen > 0 && s.toRepeat > 0 && <A to="cards-mix:weak" className="btn ghost">Тек меңгерілмегендер ({s.toRepeat})</A>}
+          </div>
+        </div>
+      </section>
+      <details className="card ready-decks">
+        <summary>Дайын колодалар (барлық тақырып аралас)</summary>
+        <ul className="plain">
+          {DECKS.map((d) => { const t = deckStats(prog, d); return <li key={d.id}><A to={'cards-' + d.id}><b>{d.title}</b></A> <span className="muted small">{d.desc} · {t.known}/{t.total}</span></li>; })}
+        </ul>
+      </details>
       <section className="card tips">
         <h2 className="h-card">Қалай жаттаған тиімді?</h2>
         <ul>
-          <li>Жауапты көрмес бұрын <b>дауыстап айт</b> немесе қағазға жаз — сонда есте жақсы қалады.</li>
-          <li>Бір отырыста 15–20 минут жеткілікті. Ертеңіне «Тек меңгерілмегендер» батырмасымен қайтала.</li>
-          <li>Карта екі рет қатарынан «Білемін» деп белгіленсе, меңгерілді деп саналады.</li>
+          <li>Жауапты көрмес бұрын <b>дауыстап айт</b> немесе қағазға жаз.</li>
+          <li>Карта екі рет қатарынан «Білемін» деп белгіленсе, меңгерілді деп саналады. Ертеңіне «Тек меңгерілмегендер» түймесімен қайтала.</li>
           <li>Пернетақта: <kbd>Бос орын</kbd> — аудару, <kbd>→</kbd> — білемін, <kbd>←</kbd> — білмедім. Телефонда картаны оңға немесе солға сырғыт.</li>
         </ul>
       </section>
@@ -67,13 +92,22 @@ function DeckList() {
   );
 }
 
-function Session({ deck, onlyWeak }: { deck: Deck; onlyWeak: boolean }) {
+interface SessionProps {
+  title: string;
+  cards: Card[];
+  onlyWeak?: boolean;
+  /** Жеке бет ретінде (сабақ ішінде емес) */
+  page?: boolean;
+  /** Сабақ ішінде: карталар біткенде (немесе өткізіп жібергенде) келесі қадам */
+  done?: { label: string; go: () => void };
+}
+export function CardSession({ title, cards, onlyWeak = false, page, done: after }: SessionProps) {
   const prog = useProgress();
-  const canReverse = deck.id.startsWith('names');
+  const canReverse = cards.length > 0 && cards.every((c) => c.rev);
   const [rev, setRev] = useState(false);
   const build = () => {
-    const pool = onlyWeak ? deck.cards.filter((c) => (boxOf(prog, c.id) ?? 0) < KNOWN) : deck.cards;
-    return shuffle(pool.length ? pool : deck.cards);
+    const pool = onlyWeak ? cards.filter((c) => (boxOf(prog, c.id) ?? 0) < KNOWN) : cards;
+    return shuffle(pool.length ? pool : cards);
   };
   const [queue, setQueue] = useState<Card[]>(build);
   const [pos, setPos] = useState(0);
@@ -86,7 +120,7 @@ function Session({ deck, onlyWeak }: { deck: Deck; onlyWeak: boolean }) {
   const card = queue[pos];
   const done = pos >= queue.length;
 
-  const restart = (cards?: Card[]) => { setQueue(shuffle(cards ?? deck.cards)); setPos(0); setFlip(false); setRes({ known: 0, again: 0 }); setMissed([]); };
+  const restart = (only?: Card[]) => { setQueue(shuffle(only ?? cards)); setPos(0); setFlip(false); setRes({ known: 0, again: 0 }); setMissed([]); };
   const rate = (known: boolean) => {
     if (!card || !flip) return;
     rateCard(card.id, known);
@@ -116,11 +150,11 @@ function Session({ deck, onlyWeak }: { deck: Deck; onlyWeak: boolean }) {
   const left = queue.length - pos;
 
   return (
-    <div className="page cards session">
+    <div className={(page ? 'page ' : '') + 'cards session'}>
       <header className="sess-head">
         <div>
-          <span className="page-kicker">Флэш-карталар{onlyWeak ? ' · меңгерілмегендер' : ''}</span>
-          <h1 className="sess-t">{deck.title}</h1>
+          {page && <span className="page-kicker">Флэш-карталар{onlyWeak ? ' · меңгерілмегендер' : ''}</span>}
+          {page ? <h1 className="sess-t">{title}</h1> : <h2 className="sess-t">{title}</h2>}
         </div>
         {canReverse && (
           <div className="seg" role="group" aria-label="Бағыты">
@@ -136,9 +170,10 @@ function Session({ deck, onlyWeak }: { deck: Deck; onlyWeak: boolean }) {
           <p>{missed.length === 0 ? 'Тамаша! Бұл колоданың барлық картасын білдің.' : 'Төмендегі карталарды тағы бір қайтала — ертең оларды «Тек меңгерілмегендер» арқылы ашуға болады.'}</p>
           {missed.length > 0 && <ul className="plain">{missed.map((c) => <li key={c.id}><F s={rev ? c.back : c.front} /> → <b><F s={rev ? c.front : c.back} /></b></li>)}</ul>}
           <div className="row gap wrap">
-            {missed.length > 0 && <button className="btn" onClick={() => restart(missed)}>Қателерді қайталау ({missed.length})</button>}
-            <button className={'btn' + (missed.length ? ' ghost' : '')} onClick={() => restart()}>Колоданы қайта бастау</button>
-            <button className="btn ghost" onClick={() => go('cards')}>Барлық колода</button>
+            {after && <button className="btn big" onClick={after.go}>{after.label} <Icon n="arrow" size={16} /></button>}
+            {missed.length > 0 && <button className={'btn' + (after ? ' ghost' : '')} onClick={() => restart(missed)}>Қателерді қайталау ({missed.length})</button>}
+            <button className={'btn' + (missed.length || after ? ' ghost' : '')} onClick={() => restart()}>Колоданы қайта бастау</button>
+            {page && <button className="btn ghost" onClick={() => go('cards')}>Басқа карталар</button>}
           </div>
         </section>
       ) : (
@@ -189,6 +224,7 @@ function Session({ deck, onlyWeak }: { deck: Deck; onlyWeak: boolean }) {
             )}
           </div>
           <p className="muted small center">{flip ? 'Шынымен білдің бе? Өзіңе адал бол — білмеген карта кейін қайта келеді.' : `Ойланып көр, сосын картаны бас. Қалды: ${left}`}</p>
+          {after && <p className="center"><button className="linkish" onClick={after.go}>Бұларды білемін, өткізіп жіберу</button></p>}
         </>
       )}
     </div>

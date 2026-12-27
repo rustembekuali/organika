@@ -12,6 +12,7 @@ BOND = 42.0          # px, бір байланыстың ұзындығы
 GAP = 34.0           # молекулалар арасы
 PLUS = 26.0          # «+» белгісіне орын
 MAX_COPIES = 6
+LAST = None
 
 def parse_formula_elems(f):
     return set(re.findall(r'[A-Z][a-z]?', re.sub(r'\^.*$', '', f)))
@@ -203,6 +204,8 @@ def scene(r, subs):
         cands.sort(key=score)
         c = cands[0]
         mapping[(pmi, pai)] = c; usedR.add(c)
+    global LAST
+    LAST = dict(mapping)  # gen_mol3d.py осы сәйкестікті қолданады
     # ── Орналастыру
     def place(items, ref=None):
         blocks = []

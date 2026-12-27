@@ -13,6 +13,7 @@ function track(h: string) {
 /** Бөлімнің негізгі беті: сайтқа сілтемемен тікелей кірсе, «Артқа» осында апарады */
 export function parentOf(h: string): string {
   if (/^(t-|r-|z-)/.test(h)) return 'lib';
+  if (h.startsWith('u-')) return 'guide';
   if (h.startsWith('s-')) return 'school';
   if (h.startsWith('n-')) return 'named';
   if (h.startsWith('p-')) return 'practice';
@@ -50,8 +51,8 @@ export const go = (h: string) => { location.hash = h; };
 export const subHash = (id: string) => 'z-' + id.replace(/_/g, '-');
 export const subFromHash = (h: string) => h.replace(/-/g, '_');
 
-export function A({ to, children, className, title }: { to: string; children: React.ReactNode; className?: string; title?: string }) {
-  return <a href={'#' + to} className={className} title={title}>{children}</a>;
+export function A({ to, children, className, title, style }: { to: string; children: React.ReactNode; className?: string; title?: string; style?: React.CSSProperties }) {
+  return <a href={'#' + to} className={className} title={title} style={style}>{children}</a>;
 }
 
 // ───── Белгілер

@@ -1,173 +1,103 @@
 import React from 'react';
-import { REACTIONS } from '../data/index';
-import { ALL_NAMES } from '../data/names';
-import { useProgress, type Progress } from '../lib/store';
+import { UNITS, UNIT, BASICS } from '../data/path';
+import { TOPIC, CLASS_INFO } from '../data/topics';
+import { useProgress } from '../lib/store';
+import { PASS, STEP_INFO, currentUnit, lessonReactions, stepDone, unitState, unitTitle } from '../lib/scope';
 import { A, Icon, LearnTabs } from '../components/ui';
-import { F } from '../lib/format';
+import { Mol3D } from '../components/Ball3D';
 
-/**
- * Оқу жолы: жаңа оқушыны атауларды жаттаудан бастап, реакцияны өзі құруға дейін қадаммен жүргізетін нұсқаулық.
- * Әр қадамның орындалғаны прогресс бойынша автоматты анықталады.
- */
-export interface GuideStep {
-  id: string;
-  title: string;
-  why: string;
-  todo: string[];
-  to: string;
-  cta: string;
-  done: boolean;
-  /** Қадамның қазіргі көрсеткіші, мысалы «6/10» */
-  meter?: { v: number; max: number; label: string };
-}
+const ROW = 128, COL = 54, NODE = 96;
+const SWING = [0, 1, 2, 1]; // ирек жол: түйіннің көлденең ығысуы
 
-const PASS = 8; // атау жаттығуынан өту шегі (10-нан)
-const isBase = (id: string, topics: string[]) => REACTIONS.some((r) => r.id === id && r.lv === 'base' && r.at.some((a) => topics.includes(a.split(':')[0])));
-
-export function guideSteps(p: Progress): GuideStep[] {
-  const best = p.names?.best ?? {};
-  const rounds = p.names?.rounds ?? 0;
-  const runs = p.labRuns ?? [];
-  const seenHc = Object.keys(p.viewed).filter((id) => isBase(id, ['alkanes', 'alkenes', 'alkynes'])).length;
-  const hcRuns = runs.filter((r) => !r.startsWith('ethanol')).length;
-  const ethanolRuns = runs.filter((r) => r.startsWith('ethanol')).length;
-  const product = p.results.product ?? { ok: 0, total: 0 };
-  const hcBest = Math.max(best.hc ?? 0, best.all ?? 0);
-  const oBest = Math.max(best.o ?? 0);
-  return [
-    {
-      id: 'rules', title: 'Атау қалай құрылатынын түсін',
-      why: 'Атаудың түбірі көміртек санын, жұрнағы класты көрсетеді. Осыны білсең, атауларды жаттамай-ақ құрастырасың.',
-      todo: [
-        'Түбірлер кестесін оқы: мет- (1), эт- (2), проп- (3), бут- (4), пент- (5) … дек- (10).',
-        'Жұрнақтарды есте сақта: -ан — алкан, -ен — алкен, -ин — алкин, -ол — спирт, -аль — альдегид.',
-        'Құрастырғышта 3 мысал жаса: C3 + алкан = пропан, C3 + алкен = пропен, C2 + спирт = этанол.',
-        'Беттің төменгі жағындағы «Өзіңді тексер» бөлімінде бір раунд өт — бұл қадам сонда белгіленеді.',
-      ],
-      to: 'names', cta: 'Атаулар бетін ашу', done: rounds > 0,
-    },
-    {
-      id: 'hc-names', title: 'Көмірсутектердің атауларын жатта',
-      why: 'Реакцияда заттың атын білмесең, теңдеуді оқу қиын. Алдымен ең қарапайым класс — көмірсутектер.',
-      todo: [
-        '«Көмірсутектер» сүзгісі мен «Формула → атау» режимін таңда.',
-        '10 сұраққа жауап бер. Қате жауаптан кейін түсіндірмені оқы: қай түбір, қай жұрнақ.',
-        `${PASS}/10 жинағанша қайтала. Сосын «Атау → формула» режимінде де байқап көр.`,
-        'Жаттау үшін «Көмірсутектердің атаулары» флэш-карталарын да қолдан: «Жаттығу → Флэш-карталар».',
-      ],
-      to: 'names-hc', cta: 'Жаттығуды бастау', done: hcBest >= PASS,
-      meter: { v: hcBest, max: 10, label: `Ең жақсы нәтиже: ${hcBest}/10` },
-    },
-    {
-      id: 'see', title: 'Алғашқы реакцияларды көріп ал',
-      why: 'Атауларды білгеннен кейін заттардың бір-біріне қалай айналатынын көр: қай байланыс үзіледі, қайсысы түзіледі.',
-      todo: [
-        '«Алкандар» тақырыбын аш — алдымен тек оңай (базалық) реакциялар көрсетіледі.',
-        'Кемінде 3 реакцияны ашып, анимацияны соңына дейін қара. Әр заттың атауын дауыстап айт.',
-        'Теңдеудегі өнімнің атауын түбір мен жұрнақ арқылы тексер: CH3Cl — хлор + мет + ан = хлорметан.',
-      ],
-      to: 't-alkanes', cta: 'Алкандарды ашу', done: seenHc >= 3,
-      meter: { v: Math.min(seenHc, 3), max: 3, label: `Қаралған оңай реакциялар: ${Math.min(seenHc, 3)}/3` },
-    },
-    {
-      id: 'lab-hc', title: 'Зертханада реакцияны өзің құр',
-      why: 'Енді реакцияны өзің жүргіз: затты таңда, реагент қос, атомдардың қалай қайта топтасатынын бақыла.',
-      todo: [
-        '1) Негізгі зат ретінде этиленді таңда. 2) Реагент ретінде бром суын (Br2) қос. 3) «Реакцияны жүргізу» батырмасын бас.',
-        'Өнімнің атауын айт: 1,2-дибромэтан — «эт» (2 көміртек) + «ан» және екі бром атомы.',
-        'Тағы екі тәжірибе жаса: ацетилен + H2 және метан + Cl2. Әрқайсысында бастапқы зат пен өнімнің атауын жаз.',
-      ],
-      to: 'lab-ethene', cta: 'Зертханаға өту', done: hcRuns >= 3,
-      meter: { v: Math.min(hcRuns, 3), max: 3, label: `Жүргізілген тәжірибелер: ${Math.min(hcRuns, 3)}/3` },
-    },
-    {
-      id: 'o-names', title: 'Оттекті қосылыстардың атауларын жатта',
-      why: 'Спирт, альдегид, қышқыл атаулары алканның атауынан құралады: этан → этанол → этаналь → этан қышқылы.',
-      todo: [
-        '«Оттекті» сүзгісін таңда. Жұрнақтарға назар аудар: -ол, -аль, -он, «… қышқылы».',
-        'Тривиал атауларды да біл: сірке қышқылы, формальдегид, глицерин.',
-        `${PASS}/10 жинағанша қайтала.`,
-      ],
-      to: 'names-o', cta: 'Жаттығуды бастау', done: oBest >= PASS,
-      meter: { v: oBest, max: 10, label: `Ең жақсы нәтиже: ${oBest}/10` },
-    },
-    {
-      id: 'lab-o', title: 'Спирттің реакцияларын жүргіз',
-      why: 'Оттекті қосылыстардың атауларын реакцияда қолдан: этанолдан не түзіледі?',
-      todo: [
-        'Зертханада негізгі зат ретінде этанолды таңда.',
-        'Натриймен, HCl-мен немесе CuO-мен реакцияны жүргіз. Өнімнің атауын айт: натрий этилаты, хлорэтан, этаналь.',
-      ],
-      to: 'lab-ethanol', cta: 'Зертханаға өту', done: ethanolRuns >= 1,
-      meter: { v: Math.min(ethanolRuns, 1), max: 1, label: ethanolRuns ? 'Тәжірибе жасалды' : 'Әлі тәжірибе жоқ' },
-    },
-    {
-      id: 'check', title: 'Өзіңді тексер: өнімді тап',
-      why: 'Соңғы қадам — реакция өнімін өзің болжау. Мұнда атауларды да, реакцияларды да қатар қолданасың.',
-      todo: [
-        '«Өнімді тап» жаттығуында 10 сұраққа жауап бер.',
-        'Қате кеткен реакциялар қайталау тізіміне түседі — оларды келесі күні қайта шеш.',
-      ],
-      to: 'p-product', cta: 'Жаттығуды ашу', done: product.total >= 10,
-      meter: { v: Math.min(product.total, 10), max: 10, label: `Жауап берілді: ${Math.min(product.total, 10)}/10 (дұрыс: ${product.ok})` },
-    },
-  ];
-}
-
+/** Оқу жолы: барлық тақырып бір жолда. Әр тақырып толық сабақ, тесті өтілгенде ғана келесісі ұсынылады */
 export function GuidePage() {
   const prog = useProgress();
-  const steps = guideSteps(prog);
-  const done = steps.filter((s) => s.done).length;
-  const cur = steps.findIndex((s) => !s.done);
-  const learned = prog.names?.learned.length ?? 0;
+  const cur = currentUnit(prog);
+  const passed = UNITS.filter((u) => prog.units?.[u.id]?.done).length;
+  const groups: { title: string; ids: string[] }[] = [];
+  for (const u of UNITS) {
+    const t = u.id === BASICS ? 'Бастау' : TOPIC[u.id].group;
+    const g = groups[groups.length - 1];
+    if (g?.title === t) g.ids.push(u.id); else groups.push({ title: t, ids: [u.id] });
+  }
   return (
     <div className="page guide">
       <LearnTabs on="guide" />
       <header className="phead">
         <h1>Оқу жолы</h1>
-        <p className="lead">Органиканы нөлден бастайтын оқушыға арналған қадамдық нұсқаулық: алдымен атауларды үйренесің, сосын реакцияларды көресің, ең соңында зертханада реакцияны өзің құрасың. Әр қадамның орындалғаны автоматты түрде белгіленеді.</p>
+        <p className="lead">Бір тақырыпты толық бітіріп барып, келесісіне өтесің. Әр сабақ: танысу, атаулар, реакциялар, карталар, тест.</p>
       </header>
-
-      <section className="card guide-sum">
-        <div className="gs-num"><b>{done}</b>/{steps.length}</div>
-        <div className="gs-main">
-          <div className="meter-b"><span style={{ width: `${(done / steps.length) * 100}%` }} /></div>
-          <div className="muted small">{cur < 0 ? 'Барлық қадам орындалды. Енді «Үйрену» бөліміндегі басқа тақырыптарға өт.' : <>Келесі қадам: <b>{steps[cur].title}</b></>} · Дұрыс табылған атаулар: {learned}/{ALL_NAMES.length}</div>
+      <div className="path-grid">
+        <aside className="path-side">
+          {cur ? <NowCard id={cur.id} /> : <section className="card"><h2 className="h-card">Жол аяқталды!</h2><p>Барлық тақырыптың тестін өттің. Енді барлық тақырып бойынша аралас жаттығуға көш.</p><A to="practice" className="btn">Жаттығу</A></section>}
+          <section className="card path-total">
+            <div className="meter-l"><span>Өтілген тақырыптар</span><b>{passed}/{UNITS.length}</b></div>
+            <div className="meter-b"><span style={{ width: `${(passed / UNITS.length) * 100}%` }} /></div>
+            <p className="muted small">Тақырып тесттен {PASS}% жинағанда өтілді деп саналады. Бұрыннан білетін тақырыбың болса, бірден сол сабақтың тестін тапсыра аласың.</p>
+          </section>
+          <details className="card teacher-note">
+            <summary>Мұғалімге</summary>
+            <ul>
+              <li>Оқушыға сабақтың сілтемесін жіберіңіз, мысалы <code>{location.origin + location.pathname}#u-alkanes</code>.</li>
+              <li>Прогресс оқушының құрылғысында сақталады. Нәтижені «Профиль» бетіндегі прогресс кодымен жібереді.</li>
+            </ul>
+          </details>
+        </aside>
+        <div className="path">
+          {groups.map((g) => {
+            const xy = g.ids.map((_, i) => [NODE / 2 + SWING[i % 4] * COL, ROW * i + NODE / 2 + 8]);
+            return (
+              <section key={g.title} className="path-group">
+                <h2 className="path-h">{g.title}</h2>
+                <div className="path-nodes" style={{ height: ROW * g.ids.length }}>
+                  <svg className="path-line" width={NODE + COL * 2} height={ROW * g.ids.length} aria-hidden>
+                    {xy.slice(1).map(([x, y], i) => { const [a, b] = xy[i], mid = (b + y) / 2; return <path key={i} className={prog.units?.[g.ids[i]]?.done ? 'ok' : ''} d={`M${a} ${b}C${a} ${mid} ${x} ${mid} ${x} ${y}`} />; })}
+                  </svg>
+                  {g.ids.map((id, i) => <PathNode key={id} id={id} current={cur?.id === id} x={xy[i][0]} y={xy[i][1]} />)}
+                </div>
+              </section>
+            );
+          })}
         </div>
-        {cur >= 0 && <A to={steps[cur].to} className="cut-btn"><span>{steps[cur].cta}</span><svg className="cut-arrow" viewBox="0 0 14 11" aria-hidden><path d="M0 5.5H13M8 .5l5 5-5 5" fill="none" stroke="currentColor" /></svg></A>}
-      </section>
-
-      <ol className="guide-steps">
-        {steps.map((s, i) => (
-          <li key={s.id} className={'card guide-step' + (s.done ? ' done' : i === cur ? ' current' : '')}>
-            <div className="gst-head">
-              <span className="gst-n" aria-hidden>{s.done ? '✓' : i + 1}</span>
-              <div>
-                <h2 className="h-card">{s.title}</h2>
-                <span className="gst-state">{s.done ? 'Орындалды' : i === cur ? 'Қазіргі қадам' : 'Кейін'}</span>
-              </div>
-            </div>
-            <p className="muted">{s.why}</p>
-            <ol className="gst-todo">{s.todo.map((t, k) => <li key={k}><F s={t} /></li>)}</ol>
-            {s.meter && (
-              <div className="meter">
-                <div className="meter-l"><span>{s.meter.label}</span></div>
-                <div className="meter-b"><span style={{ width: `${(s.meter.v / s.meter.max) * 100}%` }} /></div>
-              </div>
-            )}
-            <A to={s.to} className={'btn' + (s.done ? ' ghost' : '')}>{s.done ? 'Қайталау' : s.cta} <Icon n="arrow" size={16} /></A>
-          </li>
-        ))}
-      </ol>
-
-      <section className="card teacher-note">
-        <h2 className="h-card">Мұғалімге</h2>
-        <ul>
-          <li>Оқушыға осы беттің сілтемесін жіберіңіз: <code>{location.origin + location.pathname}#guide</code>. Әр қадамның өз сілтемесі бар, мысалы атау жаттығуы — <code>#names-hc</code>, зертхана — <code>#lab-ethene</code>.</li>
-          <li>Прогресс оқушының өз құрылғысында сақталады, тіркелу қажет емес. Нәтижені көру үшін оқушы «Профиль» бетінен прогресс кодын көшіріп жібере алады.</li>
-          <li>Ұсынылатын ырғақ: бір сабақта 1–2 қадам. Атау жаттығуында {PASS}/10 жинамай, келесі қадамға асықпаған жөн.</li>
-        </ul>
-      </section>
+      </div>
     </div>
+  );
+}
+
+function PathNode({ id, current, x, y }: { id: string; current: boolean; x: number; y: number }) {
+  const prog = useProgress();
+  const s = unitState(prog, id);
+  const color = id === BASICS ? 'var(--accent)' : CLASS_INFO[TOPIC[id].cls].color;
+  const C = 2 * Math.PI * 45;
+  const state = s.passed ? `Өтілді · ${prog.units![id].best}%` : s.done ? `${s.done}/${s.total} қадам` : current ? 'Осыдан баста' : id === BASICS ? 'Түбір мен жұрнақ' : `${lessonReactions(id).length} реакция`;
+  return (
+    <A to={'u-' + id} className={'path-node' + (s.passed ? ' done' : '') + (current ? ' current' : '') + (!s.passed && !current && !s.done ? ' later' : '')} style={{ top: y - NODE / 2 }}>
+      <span className="pn-ball" style={{ left: x - NODE / 2, ['--c' as string]: color }}>
+        <svg viewBox="0 0 96 96" aria-hidden><circle cx="48" cy="48" r="45" className="pn-track" /><circle cx="48" cy="48" r="45" className="pn-ring" strokeDasharray={`${C * (s.passed ? 1 : s.done / s.total)} ${C}`} transform="rotate(-90 48 48)" /></svg>
+        <Mol3D id={UNIT[id].mols[0][0]} still={!current && !s.passed} />
+        {s.passed && <span className="pn-ok" aria-hidden>✓</span>}
+      </span>
+      <span className="pn-text" style={{ left: x + NODE / 2 + 14 }}><b>{unitTitle(id)}</b><small>{state}</small></span>
+    </A>
+  );
+}
+
+/** Қазіргі сабақ карточкасы: оқу жолында да, басты бетте де бірдей */
+export function NowCard({ id }: { id: string }) {
+  const prog = useProgress();
+  const s = unitState(prog, id);
+  return (
+    <section className="card now">
+      <div className="now-mol"><Mol3D id={UNIT[id].mols[0][0]} interactive /></div>
+      <div className="now-body">
+        <span className="eyebrow">Қазіргі сабақ</span>
+        <h2 className="now-t">{unitTitle(id)}</h2>
+        <p className="muted">{UNIT[id].idea}</p>
+        <ol className="now-steps">
+          {s.steps.map((k) => { const ok = stepDone(prog, id, k); return <li key={k} className={ok ? 'ok' : k === s.next ? 'next' : ''}><A to={`u-${id}:${k}`}><span aria-hidden>{ok ? '✓' : ''}</span>{STEP_INFO[k].title}</A></li>; })}
+        </ol>
+        <A to={'u-' + id} className="btn big">{s.done ? 'Жалғастыру' : 'Сабақты бастау'} <Icon n="arrow" size={16} /></A>
+      </div>
+    </section>
   );
 }

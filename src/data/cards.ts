@@ -15,6 +15,8 @@ export interface Card {
   back: string;
   /** Артқы беттегі қосымша мәлімет */
   extra?: string;
+  /** Екі бағытта да сұрауға бола ма (формула ↔ атау) */
+  rev?: boolean;
 }
 
 export interface Deck {
@@ -29,6 +31,7 @@ const nameCards = (part: 'hc' | 'o' | 'n'): Card[] =>
   NAME_GROUPS.filter((g) => g.part === part).flatMap((g) =>
     g.items.map((x) => ({
       id: `name:${x.f}|${x.sys}`,
+      rev: true,
       front: x.f,
       hint: `${g.title} · атауы қандай?`,
       back: x.sys,

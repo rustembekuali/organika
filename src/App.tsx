@@ -8,13 +8,14 @@ import type { Mode } from './lib/quiz';
 import { Lab } from './pages/Lab';
 import { NamesPage } from './pages/Names';
 import { GuidePage } from './pages/Guide';
+import { UnitPage } from './pages/Unit';
 import { CardsPage } from './pages/Cards';
 import { Onboarding, reopenOnboarding } from './components/Onboarding';
 import { Snow, snowCommand } from './components/Snow';
 
 // Негізгі мәзір — 5 бөлім (телефонда төменгі панель)
 const NAV: [string, string, string][] = [
-  ['', 'Басты', 'home'], ['lib', 'Үйрену', 'book'], ['metro', 'Карта', 'map'], ['lab', 'Зертхана', 'flask'], ['practice', 'Жаттығу', 'target'],
+  ['', 'Басты', 'home'], ['guide', 'Үйрену', 'book'], ['metro', 'Карта', 'map'], ['lab', 'Зертхана', 'flask'], ['practice', 'Жаттығу', 'target'],
 ];
 
 function route(h: string) {
@@ -31,6 +32,7 @@ function route(h: string) {
   if (h === 'names') return <NamesPage key={h} />;
   if (h.startsWith('names-')) return <NamesPage key={h} part={h.slice(6)} />;
   if (h === 'guide') return <GuidePage />;
+  if (h.startsWith('u-')) { const [id, step] = h.slice(2).split(':'); return <UnitPage key={id} id={id} step={step} />; }
   if (h === 'cards') return <CardsPage key={h} />;
   if (h.startsWith('cards-')) return <CardsPage key={h} deck={h.slice(6)} />;
   if (h.startsWith('n-')) return <NamedPage id={h.slice(2)} />;
@@ -44,7 +46,7 @@ function route(h: string) {
 
 function section(h: string) {
   if (!h || h === 'home') return '';
-  if (/^(t-|r-|z-|s-|n-)/.test(h) || ['lib', 'school', 'named', 'names', 'sources'].includes(h)) return 'lib';
+  if (/^(t-|r-|z-|s-|n-|u-)/.test(h) || ['lib', 'school', 'named', 'names', 'sources'].includes(h)) return 'lib';
   if (h.startsWith('p-') || h.startsWith('cards')) return 'practice';
   if (h.startsWith('lab')) return 'lab';
   if (h.startsWith('names') || h === 'guide') return 'lib';
@@ -81,7 +83,7 @@ export default function App() {
             <span>Органика</span>
           </A>
           <nav className="nav" aria-label="Негізгі мәзір">
-            {NAV.map(([to, l, ic]) => <A key={to} to={to} className={sec === to ? 'on' : ''}><Icon n={ic} size={20} /><span>{l}</span></A>)}
+            {NAV.map(([to, l, ic]) => <A key={to} to={to} className={(sec === 'lib' ? 'guide' : sec) === to ? 'on' : ''}><Icon n={ic} size={20} /><span>{l}</span></A>)}
           </nav>
           <div className="top-tools">
             <SnowMenu on={prog.snow !== false} />
@@ -100,7 +102,7 @@ export default function App() {
       </header>
       <main id="main" tabIndex={-1}>{h && h !== 'home' && <BackButton />}{route(h)}</main>
       <nav className="bottom-nav" aria-label="Негізгі мәзір (төменгі)">
-        {NAV.map(([to, l, ic]) => <A key={to} to={to} className={sec === to ? 'on' : ''}><Icon n={ic} size={22} /><span>{l}</span></A>)}
+        {NAV.map(([to, l, ic]) => <A key={to} to={to} className={(sec === 'lib' ? 'guide' : sec) === to ? 'on' : ''}><Icon n={ic} size={22} /><span>{l}</span></A>)}
       </nav>
       <Onboarding />
       <Snow />

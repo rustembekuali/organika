@@ -26,6 +26,12 @@ export interface Progress {
   snow?: boolean;
   /** Флэш-карталар: карта id → Лейтнер қорабы (0 — білмейді, 3 — толық меңгерді) және соңғы қаралған уақыт */
   cards?: Record<string, { box: number; ts: number }>;
+  /** Оқу жолындағы сабақтар: өткен қадамдары, тесттің ең жақсы нәтижесі (%), тест өтілген уақыт */
+  units?: Record<string, { steps: Record<string, number>; best: number; done?: number }>;
+  /** Жаттығу мен карталарға таңдалған тақырыптар; таңдалмаса — қазіргі сабақ */
+  scope?: { topics: string[]; easy: boolean };
+  /** Карта түрлері */
+  cardKinds?: string[];
 }
 
 export interface CustomReaction {
@@ -110,6 +116,14 @@ export function importCode(input: string): boolean {
         for (const [k, v] of Object.entries(data.cards)) if (!c[k] || c[k].ts < v.ts) c[k] = v;
         p.cards = c;
       }
+      if (data.units) {
+        const u = { ...(p.units ?? {}) };
+        for (const [k, v] of Object.entries(data.units)) {
+          const c = u[k];
+          u[k] = { steps: { ...c?.steps, ...v.steps }, best: Math.max(c?.best ?? 0, v.best ?? 0), done: c?.done ?? v.done };
+        }
+        p.units = u;
+      }
       const ids = new Set(p.custom.map((c) => c.id));
       p.custom = [...p.custom, ...(data.custom ?? []).filter((c) => !ids.has(c.id))];
     });
@@ -181,6 +195,22 @@ export function rateCard(id: string, known: boolean) {
     const cur = c[id]?.box ?? 0;
     c[id] = { box: known ? Math.min(3, cur + 1) : 0, ts: Date.now() };
   });
+}
+
+const unitOf = (p: Progress, id: string) => ((p.units ??= {})[id] ??= { steps: {}, best: 0 });
+export function markStep(id: string, step: string) {
+  if (state.units?.[id]?.steps[step]) return;
+  update((p) => { unitOf(p, id).steps[step] = Date.now(); });
+}
+export function recordTest(id: string, percent: number, pass: number) {
+  update((p) => {
+    const u = unitOf(p, id);
+    u.best = Math.max(u.best, percent);
+    if (percent >= pass) u.done ??= Date.now();
+  });
+}
+export function setScope(scope: { topics: string[]; easy: boolean }) {
+  update((p) => { p.scope = scope; });
 }
 
 export function resetProgress() {
